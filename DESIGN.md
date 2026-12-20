@@ -31,6 +31,7 @@ The look is built from competition bumper plates on a rubber gym floor. Use it w
 ## Components
 
 - Lists are bordered rows inside one panel, not separate cards. The muscle picker on Train is the one grid of tiles.
+- The rest timer is a bar fixed to the bottom of the workout screen, styled like the undo bar. A thin white line fills as the rest runs down; when it ends the border, line and text turn yellow. It's off until turned on in Plans.
 - Pop-ups are sheets (`<Sheet>`, `<ConfirmSheet>`). They slide up from the bottom on phones and appear centred from 640px. Every delete asks first.
 - Tabs sit in a bottom bar on phones and move into the top bar from 768px.
 - Hover styles only apply on devices with a real pointer (`@media (hover: hover) and (pointer: fine)`). Pressing a button scales it to 0.97.

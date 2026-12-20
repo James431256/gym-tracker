@@ -27,8 +27,10 @@ import {
   MapPin,
   Pin,
   SlidersHorizontal,
+  Timer,
 } from "lucide-react";
 import "./App.css";
+import RestTimer, { REST_OPTIONS, formatClock } from "./RestTimer";
 import {
   MUSCLES,
   MUSCLE_TYPE_PREFIX,
@@ -266,6 +268,9 @@ const DEFAULT_SETTINGS = {
   // What suggestions compare with: "sets" = the last session with the same number of
   // sets, "last" = the last session whatever the sets
   compareBy: "sets",
+  // Count down between sets once a set is logged; off until turned on
+  restTimer: false,
+  restSeconds: 90,
 };
 
 // Weight jumps offered for one exercise; any other number can be typed in
@@ -917,6 +922,51 @@ export default function GymTracker() {
     }));
   };
 
+  // Rest timer: lives on the workout so it survives a reload and ends with the workout
+  const audioRef = useRef(null);
+  // Browsers only allow sound after a tap, so get it ready when you tap into reps
+  const primeSound = () => {
+    if (!settings.restTimer || audioRef.current) return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (Ctx) audioRef.current = new Ctx();
+    } catch {
+      audioRef.current = null;
+    }
+  };
+  const startRest = (seconds = settings.restSeconds) =>
+    setActiveWorkout((aw) => aw && { ...aw, rest: { endsAt: Date.now() + seconds * 1000, total: seconds } });
+  const adjustRest = (by) =>
+    setActiveWorkout((aw) => {
+      if (!aw?.rest) return aw;
+      const endsAt = Math.max(Date.now() + 1000, aw.rest.endsAt + by * 1000);
+      return { ...aw, rest: { endsAt, total: Math.max(aw.rest.total, (endsAt - Date.now()) / 1000) } };
+    });
+  const stopRest = useCallback(
+    () => setActiveWorkout((aw) => (aw?.rest ? { ...aw, rest: null } : aw)),
+    []
+  );
+  const restOver = useCallback(() => {
+    try {
+      navigator.vibrate?.([200, 100, 200]);
+    } catch {}
+    const ctx = audioRef.current;
+    if (!ctx) return;
+    try {
+      ctx.resume?.();
+      [0, 0.25].forEach((at) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.frequency.value = 880;
+        gain.gain.setValueAtTime(0.25, ctx.currentTime + at);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + at + 0.2);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(ctx.currentTime + at);
+        osc.stop(ctx.currentTime + at + 0.2);
+      });
+    } catch {}
+  }, []);
+
   const addSet = (exId) => {
     setActiveWorkout((aw) => ({
       ...aw,
@@ -1031,8 +1081,9 @@ export default function GymTracker() {
     if (empty && !confirmed) return setEmptySetCount(empty);
     setEmptySetCount(0);
     // Advice and last-time figures are worked out fresh each session, so only keep the sets
+    const { rest: _rest, ...finished } = activeWorkout;
     const done = {
-      ...activeWorkout,
+      ...finished,
       exercises: activeWorkout.exercises.map(({ id, name, sets }) => ({
         id,
         name,
@@ -2676,6 +2727,39 @@ export default function GymTracker() {
               </div>
               <div className="setting-row">
                 <div className="row-main">
+                  <div className="row-title">Rest timer</div>
+                  <div className="row-sub">
+                    Counts down between sets once you log one, and buzzes when it's time to go again.
+                  </div>
+                </div>
+                <Segmented
+                  label="Rest timer"
+                  options={["Off", "On"]}
+                  value={settings.restTimer ? "On" : "Off"}
+                  onChange={(v) => setSettings({ ...settings, restTimer: v === "On" })}
+                />
+              </div>
+              {settings.restTimer && (
+                <div className="setting-row">
+                  <div className="row-main">
+                    <div className="row-title">Rest time</div>
+                    <div className="row-sub">You can add or take off 15 seconds while it runs.</div>
+                  </div>
+                  <Segmented
+                    label="Rest time"
+                    options={REST_OPTIONS.map(formatClock)}
+                    value={formatClock(settings.restSeconds)}
+                    onChange={(v) =>
+                      setSettings({
+                        ...settings,
+                        restSeconds: REST_OPTIONS.find((n) => formatClock(n) === v),
+                      })
+                    }
+                  />
+                </div>
+              )}
+              <div className="setting-row">
+                <div className="row-main">
                   <div className="row-title">Sunday summary</div>
                   <div className="row-sub">Sets per body part for the week, on the Train screen on Sundays.</div>
                 </div>
@@ -2955,9 +3039,22 @@ export default function GymTracker() {
                       Up on {upCount} {upCount === 1 ? "set" : "sets"}
                     </span>
                   )}
+                  {settings.restTimer && !activeWorkout.rest && (
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      style={{ marginLeft: "auto" }}
+                      onClick={() => {
+                        primeSound();
+                        startRest();
+                      }}
+                    >
+                      <Timer size={15} aria-hidden="true" />
+                      Rest {formatClock(settings.restSeconds)}
+                    </button>
+                  )}
                   <button
                     className="btn btn-secondary btn-sm"
-                    style={{ marginLeft: "auto" }}
+                    style={settings.restTimer && !activeWorkout.rest ? undefined : { marginLeft: "auto" }}
                     onClick={() => openPlanDefaults(activeWorkout.type)}
                   >
                     <SlidersHorizontal size={15} aria-hidden="true" />
@@ -3105,7 +3202,16 @@ export default function GymTracker() {
                                   value={set.reps || ""}
                                   placeholder="0"
                                   aria-label={`Set ${idx + 1} reps`}
-                                  onFocus={(e) => e.target.select()}
+                                  onFocus={(e) => {
+                                    e.target.select();
+                                    e.target.dataset.wasEmpty = set.reps ? "" : "yes";
+                                    primeSound();
+                                  }}
+                                  onBlur={(e) => {
+                                    // A set just logged starts the rest timer
+                                    if (settings.restTimer && e.target.dataset.wasEmpty && set.reps > 0)
+                                      startRest();
+                                  }}
                                   onChange={(e) =>
                                     updateSet(exercise.id, idx, "reps", e.target.value)
                                   }
@@ -3148,15 +3254,27 @@ export default function GymTracker() {
                     </button>
                   )}
                 </div>
+                {/* Room so the rest bar never covers Finish */}
+                {activeWorkout.rest && <div className="rest-spacer" aria-hidden="true" />}
               </>
             );
           })()}
       </main>
 
+      {screen === "workout" && activeWorkout?.rest && (
+        <RestTimer
+          key={activeWorkout.rest.endsAt - activeWorkout.rest.total * 1000}
+          rest={activeWorkout.rest}
+          onAdjust={adjustRest}
+          onSkip={stopRest}
+          onDone={restOver}
+        />
+      )}
+
       {toast && (
         <div
           key={toast.key}
-          className={`toast${screen === "workout" ? "" : " above-tabs"}`}
+          className={`toast${screen === "workout" ? (activeWorkout?.rest ? " above-rest" : "") : " above-tabs"}`}
           role="status"
         >
           <span>{toast.text}</span>

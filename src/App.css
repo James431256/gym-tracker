@@ -1748,6 +1748,10 @@ select.field,
   bottom: calc(80px + env(safe-area-inset-bottom));
 }
 
+.toast.above-rest {
+  bottom: calc(88px + env(safe-area-inset-bottom));
+}
+
 @media (min-width: 768px) {
   .toast.above-tabs {
     bottom: 24px;
@@ -1778,6 +1782,114 @@ select.field,
 @media (prefers-reduced-motion: reduce) {
   .toast {
     animation: none;
+  }
+}
+
+/* ---------- Rest timer ---------- */
+
+.rest-bar {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 80;
+  max-width: 560px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 8px 16px;
+  overflow: hidden;
+  background: var(--panel-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  animation: toast-in 220ms var(--ease-out);
+}
+
+/* Fills left to right as the rest runs down */
+.rest-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--plate-white);
+  transform-origin: left;
+  transition: transform 250ms linear;
+}
+
+.rest-bar[data-done="true"] {
+  border-color: var(--plate-yellow);
+}
+
+.rest-bar[data-done="true"] .rest-progress {
+  background: var(--plate-yellow);
+}
+
+.rest-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.rest-label {
+  color: var(--text-2);
+  font-size: 15px;
+}
+
+.rest-bar[data-done="true"] .rest-label {
+  color: var(--plate-yellow);
+  font-weight: 600;
+}
+
+.rest-clock {
+  font-family: var(--font-num);
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.rest-btn {
+  flex: none;
+  min-width: 44px;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-family: var(--font-num);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.rest-skip {
+  font-family: inherit;
+  font-size: 15px;
+  color: var(--plate-yellow);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rest-btn:hover {
+    color: var(--text);
+  }
+}
+
+.rest-btn:active {
+  transform: scale(0.97);
+}
+
+.rest-spacer {
+  height: 72px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rest-bar {
+    animation: none;
+  }
+  .rest-progress {
+    transition: none;
   }
 }
 

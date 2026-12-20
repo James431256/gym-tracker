@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App, { recommend } from './App';
 import { musclesFor, exercisesForMuscle } from './muscles';
@@ -697,4 +697,71 @@ test('set to "Last time", a 3-set day follows whatever was done last', () => {
   render(<App />);
   const curls = startArmsWorkout();
   expect(curls.getByText(/go up to 22\.5 kg/i)).toBeInTheDocument();
+});
+
+const startPreacher = () => {
+  userEvent.click(screen.getByRole('button', { name: /^biceps/i }));
+  userEvent.click(screen.getByRole('button', { name: /preacher curls/i }));
+  userEvent.click(screen.getByRole('button', { name: /start biceps · 1 exercise/i }));
+  userEvent.click(screen.getByRole('button', { name: /start workout/i }));
+  return within(screen.getByRole('region', { name: 'Preacher Curls' }));
+};
+
+test('the rest timer is off until you turn it on', () => {
+  render(<App />);
+  const preacher = startPreacher();
+  userEvent.type(preacher.getByLabelText('Set 1 reps'), '10');
+  userEvent.tab();
+  expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^rest/i })).not.toBeInTheDocument();
+});
+
+describe('rest timer', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+  const later = (ms) => act(() => jest.advanceTimersByTime(ms));
+
+  test('turns on in Plans and counts down after a set is logged', () => {
+    render(<App />);
+    userEvent.click(screen.getAllByRole('button', { name: 'Plans' })[0]);
+    userEvent.click(within(screen.getByRole('group', { name: 'Rest timer' })).getByRole('button', { name: 'On' }));
+    userEvent.click(within(screen.getByRole('group', { name: 'Rest time' })).getByRole('button', { name: '1:00' }));
+    expect(JSON.parse(localStorage.getItem('gymSettings'))).toMatchObject({ restTimer: true, restSeconds: 60 });
+
+    userEvent.click(screen.getAllByRole('button', { name: 'Train' })[0]);
+    const preacher = startPreacher();
+    userEvent.type(preacher.getByLabelText('Set 1 reps'), '10');
+    userEvent.tab();
+    const timer = within(screen.getByRole('timer'));
+    expect(timer.getByText('1:00')).toBeInTheDocument();
+
+    later(20000);
+    expect(timer.getByText('0:40')).toBeInTheDocument();
+    userEvent.click(timer.getByRole('button', { name: '15 seconds more' }));
+    expect(within(screen.getByRole('timer')).getByText('0:55')).toBeInTheDocument();
+    userEvent.click(within(screen.getByRole('timer')).getByRole('button', { name: '15 seconds less' }));
+    expect(within(screen.getByRole('timer')).getByText('0:40')).toBeInTheDocument();
+
+    later(41000);
+    expect(within(screen.getByRole('timer')).getByText(/rest over/i)).toBeInTheDocument();
+    userEvent.click(screen.getByRole('button', { name: 'OK' }));
+    expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+
+    // Changing reps on a set already logged doesn't start it again
+    userEvent.type(preacher.getByLabelText('Set 1 reps'), '{selectall}9');
+    userEvent.tab();
+    expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+
+    // It can be started by hand, and skipped
+    userEvent.click(screen.getByRole('button', { name: /rest 1:00/i }));
+    expect(screen.getByRole('timer')).toBeInTheDocument();
+    userEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+
+    // The timer isn't saved with the workout
+    userEvent.click(screen.getByRole('button', { name: /rest 1:00/i }));
+    userEvent.click(screen.getByRole('button', { name: 'Finish' }));
+    userEvent.click(screen.getByRole('button', { name: /finish anyway/i }));
+    expect(JSON.parse(localStorage.getItem('gymWorkouts'))[0]).not.toHaveProperty('rest');
+  });
 });
